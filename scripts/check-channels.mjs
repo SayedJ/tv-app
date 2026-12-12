@@ -11,8 +11,9 @@ const APP_URL = (process.env.APP_URL || '').replace(/\/$/, '')
 const SECRET = process.env.CHECK_SECRET
 
 if (!APP_URL || !SECRET) {
-  console.error('Set APP_URL and CHECK_SECRET.')
-  process.exit(1)
+  // Not set up yet: skip quietly instead of failing (and emailing) every hour.
+  console.log('::warning::Skipped — add the APP_URL variable and CHECK_SECRET secret in the repo settings (see README).')
+  process.exit(0)
 }
 
 const headers = { 'x-check-secret': SECRET, 'content-type': 'application/json' }

@@ -38,7 +38,7 @@ tests/      node --test
 
 In the repo: **Settings → Secrets and variables → Actions**
 
-- Variable `APP_URL` — the live site, e.g. `https://tv-app.vercel.app`
+- Variable `APP_URL` — the live site, `https://tv-app-lucky-box.vercel.app`
 - Secret `CHECK_SECRET` — same value as on Vercel
 
 Run it by hand from **Actions → Check channels → Run workflow**.
