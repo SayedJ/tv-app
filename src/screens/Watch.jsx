@@ -133,7 +133,8 @@ export default function Watch() {
   // Play the current attempt
   useEffect(() => {
     const video = videoRef.current
-    if (!channel || !video || !current || phase !== 'loading') return
+    // 'playing' too: on a channel switch this runs before the reset sets 'loading'
+    if (!channel || !video || !current || !(phase === 'loading' || phase === 'playing')) return
 
     let done = false
     const teardown = () => {
@@ -188,8 +189,11 @@ export default function Watch() {
       video.removeAttribute('src')
       video.load()
     }
+    // Stays mounted while loading -> playing; only re-runs for a new channel,
+    // a new attempt, a retry, or after a failure. (Depending on `phase` itself
+    // would tear the player down the moment it starts playing.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channel?.id, attempt, run, phase === 'loading'])
+  }, [channel?.id, attempt, run, phase === 'loading' || phase === 'playing'])
 
   const retry = () => { setFailed([]); setAttempt(0); setPhase('loading'); setRun((r) => r + 1) }
   const pickSource = (urlIndex) => {
