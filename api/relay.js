@@ -4,7 +4,6 @@
 // Playlists are rewritten so every chunk also comes through here.
 // Chunks are cached at the edge, so viewers of the same channel share one download.
 
-import { Readable } from 'node:stream'
 import { readState } from '../lib/store.js'
 import { isAdmin } from '../lib/http.js'
 import { verify, decodeUrl, rewritePlaylist, overLimit, countBytes } from '../lib/relay.js'
@@ -99,32 +98,27 @@ export default async function handler(req, res) {
       return res.end(body)
     }
 
-    // Video chunk: stream it straight through and count the bytes
+    // Video chunk: stream it straight through and count the bytes.
+    // No Content-Length: fetch() may have unpacked a gzipped body, so the
+    // upstream length can be wrong. Chunked transfer is always correct.
     res.statusCode = upstream.status
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/mp2t')
-    const len = upstream.headers.get('content-length')
-    if (len) res.setHeader('Content-Length', len)
     const range = upstream.headers.get('content-range')
-    if (range) res.setHeader('Content-Range', range)
+    if (range && upstream.status === 206) res.setHeader('Content-Range', range)
     res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300')
 
+    let closed = false
+    res.on('close', () => { closed = true; reader.cancel().catch(() => {}) })
+
     let bytes = firstChunk.length
-    const rest = new ReadableStream({
-      start(c) { if (firstChunk.length) c.enqueue(firstChunk) },
-      async pull(c) {
-        const { value, done } = await reader.read()
-        if (done) return c.close()
-        bytes += value.length
-        c.enqueue(value)
-      },
-      cancel() { reader.cancel().catch(() => {}) }
-    })
-    await new Promise((resolve) => {
-      const node = Readable.fromWeb(rest)
-      node.on('error', resolve)
-      res.on('close', resolve)
-      node.pipe(res)
-    })
+    if (firstChunk.length) res.write(firstChunk)
+    while (!closed) {
+      const { value, done } = await reader.read()
+      if (done) break
+      bytes += value.length
+      if (!res.write(value)) await new Promise((ok) => res.once('drain', ok).once('close', ok))
+    }
+    res.end()
     await countBytes(bytes)
   } catch (err) {
     console.error(err)

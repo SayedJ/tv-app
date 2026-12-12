@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 
 // Local data instead of Blob, tiny monthly cap so we can hit it
 const dir = mkdtempSync(join(tmpdir(), 'relay-'))
@@ -24,6 +25,12 @@ before(async () => {
     if (req.url === '/live/master.m3u8') { res.setHeader('Content-Type', 'application/vnd.apple.mpegurl'); return res.end('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n') }
     if (req.url === '/live/low.m3u8') { res.setHeader('Content-Type', 'application/vnd.apple.mpegurl'); return res.end('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n#EXTINF:6,\nseg1.ts\n') }
     if (req.url === '/live/seg1.ts') { res.setHeader('Content-Type', 'video/mp2t'); return res.end(TS) }
+    if (req.url === '/live/gz.ts') {
+      // Some servers gzip chunks; fetch() unpacks them, so the original length is wrong
+      const gz = gzipSync(TS)
+      res.setHeader('Content-Type', 'video/mp2t'); res.setHeader('Content-Encoding', 'gzip'); res.setHeader('Content-Length', gz.length)
+      return res.end(gz)
+    }
     res.statusCode = 404; res.end()
   })
   await new Promise((ok) => upstream.listen(0, '127.0.0.1', ok))
@@ -67,6 +74,15 @@ test('full chain plays through the relay: master -> variant -> chunk', async () 
   const seg = await fetch(base + segLink)
   assert.equal(seg.status, 200)
   assert.equal(seg.headers.get('content-type'), 'video/mp2t')
+  const body = Buffer.from(await seg.arrayBuffer())
+  assert.equal(body.length, TS.length)
+  assert.equal(body[0], 0x47)
+})
+
+test('gzipped chunks arrive whole (no wrong Content-Length)', async () => {
+  const link = relayLink(`${up}/live/gz.ts`)
+  const seg = await fetch(base + link)
+  assert.equal(seg.status, 200)
   const body = Buffer.from(await seg.arrayBuffer())
   assert.equal(body.length, TS.length)
   assert.equal(body[0], 0x47)
