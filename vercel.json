@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/check.js": { "maxDuration": 60 },
+    "api/playlists.js": { "maxDuration": 60 }
+  },
+  "crons": [{ "path": "/api/check", "schedule": "40 4 * * *" }],
+  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
+}
