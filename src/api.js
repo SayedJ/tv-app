@@ -29,6 +29,7 @@ export const api = {
 
   // admin
   admin: (key) => call('/api/admin', { admin: key }),
+  setRelay: (key, on) => call('/api/admin', { method: 'POST', admin: key, body: { action: on ? 'relay-on' : 'relay-off' } }),
   setHidden: (key, id, hide) => call('/api/admin', { method: 'POST', admin: key, body: { action: hide ? 'hide' : 'show', id } }),
   setVip: (key, id, vip) => call('/api/vip', { method: 'POST', admin: key, body: { id, vip } }),
   setVipCode: (key, code) => call('/api/vip', { method: 'PUT', admin: key, body: { code } }),

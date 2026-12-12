@@ -1,9 +1,10 @@
 // Admin only.
 // GET  /api/admin                  -> checks the password; returns every channel + stats
-// POST /api/admin {action, id}     -> action: 'hide' | 'show'
+// POST /api/admin {action, id}     -> action: 'hide' | 'show' | 'relay-on' | 'relay-off'
 
 import { readState, readStatus, updateState } from '../lib/store.js'
 import { send, fail, isAdmin, readBody, requireMethod } from '../lib/http.js'
+import { currentUsage, limitBytes } from '../lib/relay.js'
 
 export default async function handler(req, res) {
   if (!requireMethod(req, res, 'GET', 'POST')) return
@@ -13,6 +14,10 @@ export default async function handler(req, res) {
   try {
     if (req.method === 'POST') {
       const { action, id } = await readBody(req)
+      if (action === 'relay-on' || action === 'relay-off') {
+        await updateState((state) => { state.relayEnabled = action === 'relay-on' })
+        return send(res, 200, { ok: true })
+      }
       if (!['hide', 'show'].includes(action) || !id) return fail(res, 400, 'Unknown action.')
       await updateState((state) => {
         const set = new Set(state.hidden)
@@ -22,7 +27,7 @@ export default async function handler(req, res) {
       return send(res, 200, { ok: true })
     }
 
-    const [state, status] = await Promise.all([readState(true), readStatus(true)])
+    const [state, status, usage] = await Promise.all([readState(true), readStatus(true), currentUsage(true)])
     const vip = new Set(state.vip)
     const hidden = new Set(state.hidden)
     const counts = { ok: 0, blocked: 0, down: 0, unknown: 0 }
@@ -45,6 +50,7 @@ export default async function handler(req, res) {
         stats: { total: channels.length, vip: vip.size, hidden: hidden.size, ...counts },
         checkedAt: status.checkedAt,
         vipCode: state.vipCode || process.env.VIP_CODE || '',
+        relay: { enabled: state.relayEnabled !== false, usedBytes: usage.bytes, limitBytes: limitBytes() },
         playlists: state.playlists,
         channels
       },

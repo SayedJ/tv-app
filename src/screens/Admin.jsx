@@ -44,6 +44,50 @@ function Login({ onDone }) {
   )
 }
 
+function RelayPanel({ data, adminKey, reload }) {
+  const [busy, setBusy] = useState(false)
+  const toast = useStore((s) => s.toast)
+  const { enabled, usedBytes, limitBytes } = data.relay
+  const gb = (b) => (b / 1024 ** 3).toFixed(b < 1024 ** 3 ? 2 : 1)
+  const pct = Math.min(100, (usedBytes / limitBytes) * 100)
+  const full = usedBytes >= limitBytes
+
+  const toggle = async () => {
+    setBusy(true)
+    try { await api.setRelay(adminKey, !enabled); await reload(); toast(enabled ? 'Relay turned off' : 'Relay turned on') }
+    catch (err) { toast(err.message) } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="panel">
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
+        <div>
+          <h2>Relay</h2>
+          <p style={{ margin: '0 0 14px', color: 'var(--dust)', fontSize: 14 }}>
+            Plays “VLC only” channels on the website by passing them through your server.
+            It turns itself off at {gb(limitBytes)} GB a month so your free Vercel account is never paused.
+          </p>
+        </div>
+        <button className={`btn ${enabled ? 'line' : 'primary'}`} onClick={toggle} disabled={busy}>
+          {enabled ? 'Turn off' : 'Turn on'}
+        </button>
+      </div>
+      <div className="row" style={{ justifyContent: 'space-between', fontSize: 13 }}>
+        <span><strong className="num">{gb(usedBytes)} GB</strong> <span className="muted">of {gb(limitBytes)} GB used this month</span></span>
+        <span className={full ? '' : 'muted'} style={full ? { color: 'var(--signal)' } : undefined}>
+          {!enabled ? 'Off' : full ? 'Paused until next month' : 'On'}
+        </span>
+      </div>
+      <div className="bar" style={{ marginBottom: 0, marginTop: 8 }} aria-hidden>
+        <i style={{ width: `${pct}%`, background: pct > 85 ? 'var(--signal)' : 'var(--firoozeh)' }} />
+      </div>
+      <p className="dim" style={{ fontSize: 12, margin: '10px 0 0' }}>
+        Roughly 1 GB is one hour of HD TV. People watching the same channel share one copy, so it uses less.
+      </p>
+    </div>
+  )
+}
+
 function Health({ data, adminKey, reload }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null)
@@ -75,6 +119,8 @@ function Health({ data, adminKey, reload }) {
         <i style={{ width: pct(stats.blocked), background: 'var(--dust)' }} />
         <i style={{ width: pct(stats.down), background: 'var(--signal)' }} />
       </div>
+
+      <RelayPanel data={data} adminKey={adminKey} reload={reload} />
 
       <div className="panel">
         <h2>Channel checks</h2>

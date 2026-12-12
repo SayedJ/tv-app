@@ -33,6 +33,8 @@ tests/      node --test
 | `CHECK_SECRET` | Lets the hourly GitHub Action save results |
 | `CRON_SECRET` | Lets Vercel's daily cron run a check |
 | `VIP_CODE` | Starting VIP code (can be changed in the admin) |
+| `RELAY_SECRET` | Signs relay links so the relay only serves your own channels |
+| `RELAY_LIMIT_GB` | Optional. Monthly relay cap, default 8 (Vercel Hobby allows ~10 GB out of functions) |
 
 ## GitHub Action settings
 
@@ -52,8 +54,18 @@ npm run build
 ADMIN_PASSWORD=test node scripts/dev-server.mjs   # http://localhost:4000, data saved in .data/
 ```
 
+## Relay (for "VLC only" channels)
+
+Some streams are HTTP-only or block other websites, so browsers can't load them directly. The relay (`/api/relay`) fetches those on the server and serves them from your own HTTPS address. The player always tries the direct stream first and only uses the relay when it has to.
+
+- Only signed links from your own channel list are relayed, so it can't be used as an open proxy
+- VIP channels still need the VIP code
+- Video chunks are cached for 5 minutes, so people watching the same channel share one download
+- It counts its data and stops at `RELAY_LIMIT_GB` per month. The meter and an on/off switch are in Admin → Health
+- To go beyond the free limit, run the same code on your own server or upgrade the Vercel plan
+
 ## Note on playback
 
-Browsers only play streams that use HTTPS and allow cross-site playback (CORS). Many IPTV streams don't, so those are marked "VLC only" and the player offers a "Copy link for VLC" button. Channels limited to one country may show as offline from the checker's servers but still play inside that country.
+Browsers only play streams that use HTTPS and allow cross-site playback (CORS). Many IPTV streams don't; those play through the relay, and the player also offers a "Copy link for VLC" button. Channels limited to one country may show as offline from the checker's servers but still play inside that country.
 
 This app only plays links from playlists the admin adds and doesn't host any streams.

@@ -28,6 +28,7 @@ export const useStore = create((set, get) => ({
   byId: {},
   checkedAt: 0,
   vipCount: 0,
+  relayOn: false,
   status: 'idle', // idle | loading | ready | error
   error: '',
 
@@ -68,6 +69,7 @@ export const useStore = create((set, get) => ({
         byId: Object.fromEntries(list.map((c) => [c.id, c])),
         checkedAt: data.checkedAt,
         vipCount: data.vipCount,
+        relayOn: Boolean(data.relay),
         vipUnlocked,
         status: 'ready'
       })
@@ -142,11 +144,16 @@ export const useStore = create((set, get) => ({
   }
 }))
 
-// Status codes from the server: 0 not checked, 1 works, 2 VLC only, 3 offline
-export const playable = (ch) => ch.st[0] !== 3 && ch.st[0] !== 2
+// Status codes from the server: 0 not checked, 1 works, 2 needs relay / VLC, 3 offline
+export const playable = (ch) =>
+  ch.st[0] === 1 || ch.st[0] === 0 || (ch.st[0] === 2 && useStore.getState().relayOn)
 export const visibleFor = (showAll) => (ch) => showAll || playable(ch)
 
-export const STATUS_TEXT = ['Not checked yet', 'Working', 'Plays in VLC only', 'Offline']
+const STATUS = ['Not checked yet', 'Working', 'Plays in VLC only', 'Offline']
+export const statusText = (code) =>
+  code === 2 && useStore.getState().relayOn ? 'Works via relay' : STATUS[code]
+// kept for places that index by code
+export const STATUS_TEXT = new Proxy(STATUS, { get: (arr, k) => (/^\d+$/.test(k) ? statusText(Number(k)) : arr[k]) })
 
 export function countBy(channels, key) {
   const map = new Map()

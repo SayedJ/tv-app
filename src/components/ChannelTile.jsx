@@ -16,12 +16,13 @@ export const StatusDot = ({ code }) => <span className={`dot s${code}`} title={S
 
 export default function ChannelTile({ channel, from }) {
   const isFav = useStore((s) => (s.favorites[s.activeId] || []).includes(channel.id))
+  const relayOn = useStore((s) => s.relayOn)
   const toggleFav = useStore((s) => s.toggleFav)
   const toast = useStore((s) => s.toast)
   const code = channel.st[0]
 
   const sub = [channel.cats[0], channel.countryName].filter(Boolean).join(' · ')
-  const stateLabel = code === 3 ? 'Offline' : code === 2 ? 'Plays in VLC only' : ''
+  const stateLabel = code === 3 ? 'Offline' : code === 2 && !relayOn ? 'Plays in VLC only' : ''
 
   return (
     <div className={`tile ${code === 3 ? 'is-down' : ''}`}>
@@ -31,6 +32,7 @@ export default function ChannelTile({ channel, from }) {
           <span className="tile-no">{pad(channel.num)}</span>
           <span className="tile-flags">
             {channel.vip && <span className="vip-tag">VIP</span>}
+            {code === 2 && relayOn && <span className="q-tag" title="Plays through our relay">Relay</span>}
             {channel.quality && <span className="q-tag">{channel.quality}</span>}
           </span>
           {stateLabel && <span className="tile-state">{stateLabel}</span>}

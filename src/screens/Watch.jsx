@@ -5,7 +5,7 @@ import {
   ArrowLeft, ChevronUp, ChevronDown, Heart, Maximize, Minimize, PictureInPicture2,
   ListVideo, Volume2, VolumeX, Copy, RotateCw, X
 } from 'lucide-react'
-import { useStore, visibleFor, pad, STATUS_TEXT } from '../store'
+import { useStore, visibleFor, pad, statusText } from '../store'
 import { Logo, StatusDot } from '../components/ChannelTile'
 
 const START_TIMEOUT_MS = 15000
@@ -28,6 +28,24 @@ function zapListFor(from, channels, byId, favIds, recentIds, showAll) {
   return list
 }
 
+// The order we try things in:
+//  1. direct streams the browser is allowed to load (best one from the checker first)
+//  2. the same streams through our relay (for HTTP-only or CORS-blocked streams)
+// Channels the checker marked "needs relay" skip step 1.
+function buildAttempts(channel, relayOn, vipCode) {
+  const best = channel.st[1] || 0
+  const order = channel.urls.map((url, i) => ({ url, i })).sort((a, b) => (a.i === best ? -1 : b.i === best ? 1 : a.i - b.i))
+  const direct = channel.st[0] === 2 ? [] : order.filter((s) => !isBlockedHere(s.url)).map((s) => ({ ...s, relay: false, src: s.url }))
+  const relayed = relayOn
+    ? order.map((s) => ({
+        ...s,
+        relay: true,
+        src: `/api/relay?id=${encodeURIComponent(channel.id)}&i=${s.i}${channel.vip && vipCode ? `&v=${encodeURIComponent(vipCode)}` : ''}`
+      }))
+    : []
+  return [...direct, ...relayed]
+}
+
 export default function Watch() {
   const { id } = useParams()
   const [params] = useSearchParams()
@@ -38,6 +56,8 @@ export default function Watch() {
   const channels = useStore((s) => s.channels)
   const byId = useStore((s) => s.byId)
   const showAll = useStore((s) => s.showAll)
+  const relayOn = useStore((s) => s.relayOn)
+  const vipCode = useStore((s) => s.vipCode)
   const favIds = useStore((s) => s.favorites[s.activeId] || [])
   const recentIds = useStore((s) => (s.history[s.activeId] || []).map((h) => h.id))
   const toggleFav = useStore((s) => s.toggleFav)
@@ -55,16 +75,16 @@ export default function Watch() {
   const playerRef = useRef(null)
   const listRef = useRef(null)
 
-  const [sourceIdx, setSourceIdx] = useState(0)
-  const [tried, setTried] = useState([])
-  const [phase, setPhase] = useState('loading') // loading | playing | failed | blocked
+  const [attempt, setAttempt] = useState(0)
+  const [failed, setFailed] = useState([]) // attempt indexes that failed
+  const [phase, setPhase] = useState('loading') // loading | playing | failed | blocked | limit
+  const [run, setRun] = useState(0) // bump to retry the same attempt
   const [muted, setMuted] = useState(false)
   const [needsTap, setNeedsTap] = useState(false)
   const [osd, setOsd] = useState(true)
   const [listOpen, setListOpen] = useState(() => window.innerWidth > 1100)
   const [fullscreen, setFullscreen] = useState(false)
 
-  // ‑‑ the zap list (memo on stable inputs; favIds/recentIds identity changes are fine)
   const zap = useMemo(
     () => zapListFor(from, channels, byId, favIds, recentIds, showAll),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -78,58 +98,49 @@ export default function Watch() {
     navigate(`/watch/${zap[i].id}${from ? `?from=${encodeURIComponent(from)}` : ''}`, { replace: true })
   }, [zap, pos, from, navigate])
 
-  // Sources: browser-blocked (http on https page) go last
-  const sources = useMemo(() => {
-    if (!channel) return []
-    return channel.urls.map((url, i) => ({ url, i, blocked: isBlockedHere(url) }))
-  }, [channel])
+  const attempts = useMemo(() => (channel ? buildAttempts(channel, relayOn, vipCode) : []), [channel, relayOn, vipCode])
+  const current = attempts[attempt]
 
-  // Reset when the channel changes; start from the checker's best URL
+  // New channel: start from the first attempt
   useEffect(() => {
     if (!channel) return
-    const order = [...sources].sort((a, b) => Number(a.blocked) - Number(b.blocked) || (a.i === channel.st[1] ? -1 : b.i === channel.st[1] ? 1 : a.i - b.i))
-    const first = order[0]
-    setTried([])
+    setAttempt(0)
+    setFailed([])
     setNeedsTap(false)
-    if (!first || first.blocked) {
-      setPhase('blocked')
-      setSourceIdx(first ? first.i : 0)
-    } else {
-      setPhase('loading')
-      setSourceIdx(first.i)
-    }
+    setPhase(attempts.length ? 'loading' : 'blocked')
     pushHistory(channel.id)
     document.title = `${channel.name} · IPTV Player`
     return () => { document.title = 'IPTV Player' }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel?.id])
 
-  const nextSource = useCallback((failedIdx) => {
-    const done = [...new Set([...tried, failedIdx])]
-    setTried(done)
-    const next = sources.find((s) => !s.blocked && !done.includes(s.i))
-    if (next) {
-      setSourceIdx(next.i)
+  const moveOn = useCallback((failedIdx, reason) => {
+    if (reason === 'limit') {
+      // Relay is out of data: skip all relay attempts
+      setPhase('limit')
+      return
+    }
+    setFailed((f) => [...new Set([...f, failedIdx])])
+    const next = failedIdx + 1
+    if (next < attempts.length) {
+      setAttempt(next)
       setPhase('loading')
     } else {
-      setPhase(sources.every((s) => s.blocked) ? 'blocked' : 'failed')
+      setPhase('failed')
     }
-  }, [tried, sources])
+  }, [attempts.length])
 
-  // ‑‑ playback for the current source
+  // Play the current attempt
   useEffect(() => {
     const video = videoRef.current
-    if (!channel || !video || phase === 'blocked' || phase === 'failed') return
-    const src = sources.find((s) => s.i === sourceIdx)
-    if (!src || src.blocked) return
+    if (!channel || !video || !current || phase !== 'loading') return
 
-    let cancelled = false
-    const fail = () => { if (!cancelled) { cancelled = true; teardown(); nextSource(src.i) } }
-
+    let done = false
     const teardown = () => {
       clearTimeout(timerRef.current)
       if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
     }
+    const fail = (reason) => { if (!done) { done = true; teardown(); moveOn(attempt, reason) } }
 
     const start = async () => {
       try {
@@ -139,38 +150,38 @@ export default function Watch() {
           video.muted = true
           setMuted(true)
           setNeedsTap(true)
-          try { await video.play() } catch { /* still waiting on a tap */ }
+          try { await video.play() } catch { /* waiting on a tap */ }
         }
       }
     }
 
-    const onPlaying = () => { clearTimeout(timerRef.current); if (!cancelled) setPhase('playing') }
+    const onPlaying = () => { clearTimeout(timerRef.current); if (!done) { done = true; setPhase('playing') } }
     const onError = () => fail()
     video.addEventListener('playing', onPlaying)
     video.addEventListener('error', onError)
+    timerRef.current = setTimeout(() => fail(), START_TIMEOUT_MS)
 
-    timerRef.current = setTimeout(fail, START_TIMEOUT_MS)
-
-    const direct = /\.(mp4|webm|mov)(\?|$)/i.test(src.url)
-    if (!direct && Hls.isSupported()) {
+    const directFile = !current.relay && /\.(mp4|webm|mov)(\?|$)/i.test(current.src)
+    if (!directFile && Hls.isSupported()) {
       const hls = new Hls({ enableWorker: true, lowLatencyMode: true, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2, fragLoadingMaxRetry: 3 })
       hlsRef.current = hls
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (!data.fatal) return
+        if (data.response?.code === 429) return fail('limit')
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return }
         fail()
       })
       hls.on(Hls.Events.MANIFEST_PARSED, start)
-      hls.loadSource(src.url)
+      hls.loadSource(current.src)
       hls.attachMedia(video)
     } else {
-      video.src = src.url // Safari plays HLS natively
+      video.src = current.src // Safari plays HLS natively
       video.load()
       start()
     }
 
     return () => {
-      cancelled = true
+      done = true
       video.removeEventListener('playing', onPlaying)
       video.removeEventListener('error', onError)
       teardown()
@@ -178,9 +189,19 @@ export default function Watch() {
       video.load()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channel?.id, sourceIdx, phase === 'loading' || phase === 'playing'])
+  }, [channel?.id, attempt, run, phase === 'loading'])
 
-  // ‑‑ OSD auto-hide
+  const retry = () => { setFailed([]); setAttempt(0); setPhase('loading'); setRun((r) => r + 1) }
+  const pickSource = (urlIndex) => {
+    // Prefer the direct version of that source, fall back to its relayed one
+    const idx = attempts.findIndex((a) => a.i === urlIndex && !a.relay)
+    const relayIdx = attempts.findIndex((a) => a.i === urlIndex && a.relay)
+    const target = idx !== -1 ? idx : relayIdx
+    if (target === -1) return
+    setAttempt(target); setPhase('loading'); setRun((r) => r + 1)
+  }
+
+  // OSD auto-hide
   const poke = useCallback(() => {
     setOsd(true)
     clearTimeout(poke.t)
@@ -188,7 +209,6 @@ export default function Watch() {
   }, [])
   useEffect(() => { poke() }, [id, poke])
 
-  // ‑‑ fullscreen
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen()
     else playerRef.current?.requestFullscreen?.().catch(() => videoRef.current?.webkitEnterFullscreen?.())
@@ -215,11 +235,10 @@ export default function Watch() {
   }
 
   const copyLink = async () => {
-    const url = channel.urls[sourceIdx] || channel.urls[0]
+    const url = channel.urls[current?.i ?? 0] || channel.urls[0]
     try { await navigator.clipboard.writeText(url); toast('Stream link copied — paste it in VLC') } catch { prompt('Copy this link into VLC:', url) }
   }
 
-  // ‑‑ keyboard
   useEffect(() => {
     const onKey = (e) => {
       if (/input|textarea|select/i.test(document.activeElement?.tagName)) return
@@ -235,7 +254,6 @@ export default function Watch() {
     return () => window.removeEventListener('keydown', onKey)
   }, [go, poke, toggleFullscreen, toggleMute, navigate])
 
-  // keep current channel visible in the list
   useEffect(() => {
     listRef.current?.querySelector('.zap-item.on')?.scrollIntoView({ block: 'nearest' })
   }, [id, listOpen])
@@ -270,15 +288,20 @@ export default function Watch() {
       <div className="stage" onMouseMove={poke} onClick={poke} style={{ cursor: osd ? 'default' : 'none' }}>
         <video ref={videoRef} playsInline autoPlay muted={muted} />
 
-        {phase === 'loading' && <div className="stage-msg" aria-live="polite"><div className="spinner" style={{ margin: '0 auto' }} /></div>}
+        {phase === 'loading' && (
+          <div className="stage-msg" aria-live="polite">
+            <div className="spinner" style={{ margin: '0 auto' }} />
+            {current?.relay && <p className="muted" style={{ marginTop: 14, fontSize: 13 }}>Connecting through the relay…</p>}
+          </div>
+        )}
 
         {phase === 'failed' && (
           <div className="stage-msg" role="alert">
             <h2>This channel isn't responding</h2>
-            <p>We tried {channel.urls.length > 1 ? `all ${channel.urls.length} sources` : 'its stream'}. It may be offline or blocked in your country. You can try again, or open the link in VLC.</p>
+            <p>We tried {channel.urls.length > 1 ? `all ${channel.urls.length} sources` : 'its stream'}{relayOn ? ', directly and through the relay' : ''}. It may be offline or blocked in your country.</p>
             <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
               <button className="btn line" onClick={copyLink}><Copy size={16} />Copy link for VLC</button>
-              <button className="btn primary" onClick={() => { setTried([]); setSourceIdx(sources.find((s) => !s.blocked)?.i ?? 0); setPhase('loading') }}><RotateCw size={16} />Try again</button>
+              <button className="btn primary" onClick={retry}><RotateCw size={16} />Try again</button>
             </div>
           </div>
         )}
@@ -286,7 +309,15 @@ export default function Watch() {
         {phase === 'blocked' && (
           <div className="stage-msg" role="alert">
             <h2>Browsers can't play this one</h2>
-            <p>This channel only has an unsecured (http) stream, and browsers block those on secure sites. It should play in VLC or another IPTV app.</p>
+            <p>This channel only has an unsecured (http) stream, and the relay is turned off. It should play in VLC or another IPTV app.</p>
+            <button className="btn primary" onClick={copyLink}><Copy size={16} />Copy link for VLC</button>
+          </div>
+        )}
+
+        {phase === 'limit' && (
+          <div className="stage-msg" role="alert">
+            <h2>Relay is resting until next month</h2>
+            <p>This channel needs the relay, and it has used its free data for this month. It still plays in VLC.</p>
             <button className="btn primary" onClick={copyLink}><Copy size={16} />Copy link for VLC</button>
           </div>
         )}
@@ -305,8 +336,9 @@ export default function Watch() {
               <h1 className="ellipsis">{channel.name}</h1>
               <div className="row muted" style={{ fontSize: 13, gap: 8 }}>
                 <StatusDot code={channel.st[0]} />
-                {[STATUS_TEXT[channel.st[0]], channel.cats[0], channel.countryName, channel.quality].filter(Boolean).join(' · ')}
+                {[statusText(channel.st[0]), channel.cats[0], channel.countryName, channel.quality].filter(Boolean).join(' · ')}
                 {channel.vip && <span className="vip-tag">VIP</span>}
+                {phase === 'playing' && current?.relay && <span className="q-tag">Relay</span>}
               </div>
             </div>
             <button className="icon-btn" onClick={() => setListOpen((v) => !v)} aria-label={listOpen ? 'Hide channel list' : 'Show channel list'} aria-pressed={listOpen}>
@@ -322,22 +354,26 @@ export default function Watch() {
               <Heart size={20} fill={isFav ? 'var(--signal)' : 'none'} color={isFav ? 'var(--signal)' : 'currentColor'} />
             </button>
 
-            {sources.length > 1 && (
+            {channel.urls.length > 1 && (
               <div className="sources" role="group" aria-label="Stream source">
-                {sources.map((s) => (
-                  <button
-                    key={s.i}
-                    className={`source ${s.i === sourceIdx ? 'on' : ''}`}
-                    disabled={s.blocked}
-                    title={s.blocked ? 'Unsecured stream — blocked by the browser' : s.url}
-                    onClick={() => { setTried([]); setSourceIdx(s.i); setPhase('loading') }}
-                  >
-                    Source {s.i + 1}{s.blocked && ' · http'}{tried.includes(s.i) && ' · failed'}
-                  </button>
-                ))}
+                {channel.urls.map((url, i) => {
+                  const usable = attempts.some((a) => a.i === i)
+                  const allFailed = attempts.every((a, k) => a.i !== i || failed.includes(k))
+                  return (
+                    <button
+                      key={i}
+                      className={`source ${current?.i === i ? 'on' : ''}`}
+                      disabled={!usable}
+                      title={usable ? url : 'Unsecured stream and the relay is off'}
+                      onClick={() => pickSource(i)}
+                    >
+                      Source {i + 1}{usable && allFailed && failed.length > 0 && ' · failed'}
+                    </button>
+                  )
+                })}
               </div>
             )}
-            <div style={{ marginLeft: sources.length > 1 ? 0 : 'auto', display: 'flex', gap: 4 }}>
+            <div style={{ marginLeft: channel.urls.length > 1 ? 0 : 'auto', display: 'flex', gap: 4 }}>
               {document.pictureInPictureEnabled && <button className="icon-btn" onClick={togglePip} aria-label="Picture in picture"><PictureInPicture2 size={20} /></button>}
               <button className="icon-btn" onClick={toggleFullscreen} aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title="Full screen (f)">
                 {fullscreen ? <Minimize size={20} /> : <Maximize size={20} />}

@@ -4,11 +4,12 @@
 import { readState, readStatus } from '../lib/store.js'
 import { toPublic } from '../lib/catalog.js'
 import { send, fail, requireMethod } from '../lib/http.js'
+import { overLimit } from '../lib/relay.js'
 
 export default async function handler(req, res) {
   if (!requireMethod(req, res, 'GET')) return
   try {
-    const [state, status] = await Promise.all([readState(), readStatus()])
+    const [state, status, full] = await Promise.all([readState(), readStatus(), overLimit().catch(() => false)])
     const vip = new Set(state.vip)
     const hidden = new Set(state.hidden)
 
@@ -23,6 +24,7 @@ export default async function handler(req, res) {
         updatedAt: state.updatedAt,
         checkedAt: status.checkedAt,
         vipCount: vip.size,
+        relay: state.relayEnabled !== false && !full,
         channels
       },
       { cache: 'public, s-maxage=60, stale-while-revalidate=600', gzip: true }
