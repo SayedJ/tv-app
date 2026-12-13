@@ -43,7 +43,7 @@ In the repo: **Settings → Secrets and variables → Actions**
 - Variable `APP_URL` — the live site, `https://tv-app-lucky-box.vercel.app`
 - Secret `CHECK_SECRET` — same value as on Vercel
 
-Run it by hand from **Actions → Check channels → Run workflow**.
+Auto-deploys from GitHub on every push to main. Run the check by hand from **Actions → Check channels → Run workflow**.
 
 ## Run locally
 
