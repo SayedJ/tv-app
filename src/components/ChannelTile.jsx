@@ -32,7 +32,8 @@ export default function ChannelTile({ channel, from }) {
           <span className="tile-no">{pad(channel.num)}</span>
           <span className="tile-flags">
             {channel.vip && <span className="vip-tag">VIP</span>}
-            {code === 2 && relayOn && <span className="q-tag" title="Plays through our relay">Relay</span>}
+            {channel.priv && <span className="q-tag">Private</span>}
+            {!channel.priv && code === 2 && relayOn && <span className="q-tag" title="Plays through our relay">Relay</span>}
             {channel.quality && <span className="q-tag">{channel.quality}</span>}
           </span>
           {stateLabel && <span className="tile-state">{stateLabel}</span>}

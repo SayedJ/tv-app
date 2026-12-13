@@ -64,6 +64,10 @@ Some streams are HTTP-only or block other websites, so browsers can't load them 
 - It counts its data and stops at `RELAY_LIMIT_GB` per month. The meter and an on/off switch are in Admin → Health
 - To go beyond the free limit, run the same code on your own server or upgrade the Vercel plan
 
+## Private playlists
+
+Admin → Playlists → *Private playlist* is for a personal subscription (M3U or Xtream Codes link). The channels are stored separately and only sent to a browser signed in as admin. They never appear in the public list, the hourly check never opens them, and they always play through the relay, one at a time. For Xtream links only live channels are imported (no movies or series). The login is hidden in the dashboard.
+
 ## Note on playback
 
 Browsers only play streams that use HTTPS and allow cross-site playback (CORS). Many IPTV streams don't; those play through the relay, and the player also offers a "Copy link for VLC" button. Channels limited to one country may show as offline from the checker's servers but still play inside that country.

@@ -35,12 +35,14 @@ export default function Browse() {
     if (view === 'favorites') return favIds.map((id) => byId[id]).filter(Boolean)
     if (view === 'recent') return recentIds.map((id) => byId[id]).filter(Boolean)
     if (view === 'vip') return channels.filter((c) => c.vip)
+    if (view === 'private') return channels.filter((c) => c.priv)
     return channels
   }, [view, channels, byId, favIds, recentIds])
 
   // Favorites/recent always show everything you saved, even if offline now
   const personal = view === 'favorites' || view === 'recent'
-  const pool = useMemo(() => (personal ? base : base.filter(visibleFor(showAll))), [base, personal, showAll])
+  const own = view === 'private'
+  const pool = useMemo(() => (personal || own ? base : base.filter(visibleFor(showAll))), [base, personal, own, showAll])
 
   const scoped = useMemo(() => pool.filter((c) =>
     (!cat || c.cats.includes(cat)) &&
@@ -59,7 +61,7 @@ export default function Browse() {
 
   // Chips: categories within the current country (and vice versa)
   const catChips = useMemo(() => countBy(pool.filter((c) => !country || c.country === country), 'cats'), [pool, country])
-  const countryChips = useMemo(() => countBy(pool.filter((c) => !cat || c.cats.includes(cat)), 'country').slice(0, 24), [pool, cat])
+  const countryChips = useMemo(() => (own ? [] : countBy(pool.filter((c) => !cat || c.cats.includes(cat)), 'country').slice(0, 24)), [pool, cat, own])
   const countryName = (code) => channels.find((c) => c.country === code)?.countryName || code
 
   const setParam = (key, value) => {
@@ -72,13 +74,14 @@ export default function Browse() {
     view === 'favorites' ? 'Favorites'
       : view === 'recent' ? 'Recently watched'
         : view === 'vip' ? 'VIP channels'
+          : view === 'private' ? (cat ? `Private · ${cat}` : 'Private playlist')
           : cat && country ? `${cat} from ${countryName(country)}`
             : cat || (country ? countryName(country) : q ? 'Search' : 'All channels')
 
   const fromParam = [...params.entries()].filter(([k]) => k !== 'q').map(([k, v]) => `${k}=${v}`).join('&')
   // How many matches for the current filters are hidden because they're offline / VLC-only
   const hiddenCount = useMemo(() => {
-    if (personal || showAll) return 0
+    if (personal || own || showAll) return 0
     const all = base.filter((c) =>
       (!cat || c.cats.includes(cat)) && (!country || c.country === country) && (!q || matches(c, q))
     )
@@ -98,7 +101,7 @@ export default function Browse() {
           </div>
         </div>
         <div className="browse-tools">
-          {!personal && (
+          {!personal && !own && (
             <label className="toggle">
               <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
               Show offline too

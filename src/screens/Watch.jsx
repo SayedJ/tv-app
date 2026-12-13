@@ -20,7 +20,8 @@ function zapListFor(from, channels, byId, favIds, recentIds, showAll) {
     view === 'favorites' ? favIds.map((id) => byId[id]).filter(Boolean)
       : view === 'recent' ? recentIds.map((id) => byId[id]).filter(Boolean)
         : view === 'vip' ? channels.filter((c) => c.vip)
-          : channels.filter(visibleFor(showAll))
+          : view === 'private' ? channels.filter((c) => c.priv)
+            : channels.filter(visibleFor(showAll))
   const cat = p.get('cat')
   const country = p.get('country')
   if (cat) list = list.filter((c) => c.cats.includes(cat))
@@ -33,6 +34,8 @@ function zapListFor(from, channels, byId, favIds, recentIds, showAll) {
 //  2. the same streams through our relay (for HTTP-only or CORS-blocked streams)
 // Channels the checker marked "needs relay" skip step 1.
 function buildAttempts(channel, relayOn, vipCode) {
+  // Private channels: only through our relay with the signed links the server gave us
+  if (channel.priv) return (channel.relay || []).map((src, i) => ({ url: channel.urls[i], i, relay: true, src }))
   const best = channel.st[1] || 0
   const order = channel.urls.map((url, i) => ({ url, i })).sort((a, b) => (a.i === best ? -1 : b.i === best ? 1 : a.i - b.i))
   const direct = channel.st[0] === 2 ? [] : order.filter((s) => !isBlockedHere(s.url)).map((s) => ({ ...s, relay: false, src: s.url }))
@@ -340,7 +343,7 @@ export default function Watch() {
               <h1 className="ellipsis">{channel.name}</h1>
               <div className="row muted" style={{ fontSize: 13, gap: 8 }}>
                 <StatusDot code={channel.st[0]} />
-                {[statusText(channel.st[0]), channel.cats[0], channel.countryName, channel.quality].filter(Boolean).join(' · ')}
+                {[channel.priv ? 'Private' : statusText(channel.st[0]), channel.cats[0], channel.countryName, channel.quality].filter(Boolean).join(' · ')}
                 {channel.vip && <span className="vip-tag">VIP</span>}
                 {phase === 'playing' && current?.relay && <span className="q-tag">Relay</span>}
               </div>

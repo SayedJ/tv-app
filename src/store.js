@@ -63,7 +63,15 @@ export const useStore = create((set, get) => ({
           vipUnlocked = true
         } catch { /* wrong or changed code: show public channels only */ }
       }
-      list.sort((a, b) => a.num - b.num)
+      // Admin only: private playlist channels, kept out of normal lists
+      const key = get().adminKey
+      if (key) {
+        try {
+          const priv = await api.privateList(key)
+          list = [...list, ...priv.channels.map((c) => ({ ...c, priv: true, vip: false, st: [0, 0] }))]
+        } catch { /* wrong or old password: public channels only */ }
+      }
+      list.sort((a, b) => (a.priv ? 1 : 0) - (b.priv ? 1 : 0) || a.num - b.num)
       set({
         channels: list,
         byId: Object.fromEntries(list.map((c) => [c.id, c])),
@@ -96,6 +104,7 @@ export const useStore = create((set, get) => ({
   setAdminKey: (key) => {
     key ? sessionStorage.setItem('tv.admin', key) : sessionStorage.removeItem('tv.admin')
     set({ adminKey: key })
+    get().load(true)
   },
 
   // profiles
@@ -147,7 +156,7 @@ export const useStore = create((set, get) => ({
 // Status codes from the server: 0 not checked, 1 works, 2 needs relay / VLC, 3 offline
 export const playable = (ch) =>
   ch.st[0] === 1 || ch.st[0] === 0 || (ch.st[0] === 2 && useStore.getState().relayOn)
-export const visibleFor = (showAll) => (ch) => showAll || playable(ch)
+export const visibleFor = (showAll) => (ch) => !ch.priv && (showAll || playable(ch))
 
 const STATUS = ['Not checked yet', 'Working', 'Plays in VLC only', 'Offline']
 export const statusText = (code) =>

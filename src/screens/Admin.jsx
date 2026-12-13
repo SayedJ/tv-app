@@ -241,6 +241,64 @@ function Channels({ data, adminKey, reload }) {
   )
 }
 
+function PrivatePlaylists({ adminKey }) {
+  const [list, setList] = useState(null)
+  const [url, setUrl] = useState('')
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState(null)
+  const loadCatalog = useStore((s) => s.load)
+
+  const refreshList = useCallback(async () => {
+    const d = await api.privateList(adminKey)
+    setList(d.playlists)
+  }, [adminKey])
+  useEffect(() => { refreshList().catch(() => setList([])) }, [refreshList])
+
+  const run = async (key, fn, ok) => {
+    setBusy(key); setMsg(null)
+    try { const r = await fn(); setMsg({ ok: true, text: ok(r) }); await refreshList(); loadCatalog(true) }
+    catch (err) { setMsg({ ok: false, text: err.message }) }
+    finally { setBusy('') }
+  }
+
+  const added = (r) => `Found ${r.added.toLocaleString()} live channels in ${r.groups} groups. Open “Private playlist” in the menu to see them.`
+
+  return (
+    <div className="panel">
+      <h2>Private playlist</h2>
+      <p>
+        For your own subscription. Only you see these channels, and only while signed in here.
+        The hourly check never opens them, and they play one at a time through the relay.
+      </p>
+      <form onSubmit={(e) => { e.preventDefault(); run('add', () => api.addPrivate(adminKey, url.trim()), (r) => { setUrl(''); return added(r) }) }} className="row">
+        <input type="url" placeholder="Paste your M3U link" value={url} onChange={(e) => setUrl(e.target.value)} required autoComplete="off" />
+        <button className="btn primary" disabled={!url || !!busy}>{busy === 'add' ? 'Loading…' : 'Add privately'}</button>
+      </form>
+      {msg && <div className={`notice ${msg.ok ? 'good' : 'bad'}`} style={{ marginTop: 14 }} role="status">{msg.text}</div>}
+      {list && list.length > 0 && (
+        <div className="list" style={{ marginTop: 14 }}>
+          {list.map((p) => (
+            <div className="list-item" key={p.id}>
+              <div className="grow">
+                <div style={{ fontWeight: 600 }}>{p.name}</div>
+                <div className="dim ellipsis" style={{ fontSize: 12 }}>{(p.count || 0).toLocaleString()} live channels · updated {timeAgo(p.updatedAt)} · {p.url}</div>
+              </div>
+              <a className="btn sm line" href="/browse?view=private">Open</a>
+              <button className="btn sm line" disabled={!!busy} onClick={() => run(p.id, () => api.refreshPrivate(adminKey, p.id), added)}>
+                <RefreshCw size={14} />{busy === p.id ? 'Refreshing…' : 'Refresh'}
+              </button>
+              <button className="icon-btn" disabled={!!busy} aria-label={`Delete ${p.name}`}
+                onClick={() => confirm(`Delete “${p.name}”?`) && run(p.id, () => api.deletePrivate(adminKey, p.id), () => 'Private playlist deleted.')}>
+                <Trash2 size={17} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Playlists({ data, adminKey, reload }) {
   const [url, setUrl] = useState('')
   const [name, setName] = useState('')
@@ -392,7 +450,7 @@ export default function Admin() {
         ))}
       </div>
       {tab === 'health' && <Health {...props} />}
-      {tab === 'playlists' && <Playlists {...props} />}
+      {tab === 'playlists' && <><Playlists {...props} /><div style={{ height: 16 }} /><PrivatePlaylists adminKey={adminKey} /></>}
       {tab === 'channels' && <Channels {...props} />}
       {tab === 'vip' && <VipSettings {...props} />}
     </main>

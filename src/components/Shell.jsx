@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { NavLink, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Home, LayoutGrid, Heart, History, Search, Menu, Shield, Settings, Crown } from 'lucide-react'
+import { Home, LayoutGrid, Heart, History, Search, Menu, Shield, Settings, Crown, Lock } from 'lucide-react'
 import { useStore, countBy, flag, visibleFor } from '../store'
 import ProfileModal from './ProfileModal'
 
@@ -17,6 +17,7 @@ function Sidebar({ open, onClose, onWho }) {
   const channels = useStore((s) => s.channels)
   const showAll = useStore((s) => s.showAll)
   const vipUnlocked = useStore((s) => s.vipUnlocked)
+  const privCount = useMemo(() => channels.filter((c) => c.priv).length, [channels])
   const profile = useStore((s) => s.profiles.find((p) => p.id === s.activeId) || s.profiles[0])
   const favCount = useStore((s) => (s.favorites[s.activeId] || []).length)
   const [params] = useSearchParams()
@@ -52,6 +53,12 @@ function Sidebar({ open, onClose, onWho }) {
           {vipUnlocked && (
             <NavLink to="/browse?view=vip" className={() => `side-link ${isActive('view', 'vip') ? 'active' : ''}`}>
               <Crown size={18} style={{ color: 'var(--saffron)' }} />VIP channels
+            </NavLink>
+          )}
+
+          {privCount > 0 && (
+            <NavLink to="/browse?view=private" className={() => `side-link ${isActive('view', 'private') ? 'active' : ''}`}>
+              <Lock size={18} />Private playlist<span className="count">{privCount}</span>
             </NavLink>
           )}
 

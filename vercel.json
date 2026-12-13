@@ -4,9 +4,26 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/check.js": { "maxDuration": 60 },
-    "api/playlists.js": { "maxDuration": 60 }
+    "api/check.js": {
+      "maxDuration": 60
+    },
+    "api/playlists.js": {
+      "maxDuration": 60
+    },
+    "api/private.js": {
+      "maxDuration": 60
+    }
   },
-  "crons": [{ "path": "/api/check", "schedule": "40 4 * * *" }],
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
+  "crons": [
+    {
+      "path": "/api/check",
+      "schedule": "40 4 * * *"
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ]
 }

@@ -36,5 +36,9 @@ export const api = {
   addPlaylist: (key, url, name) => call('/api/playlists', { method: 'POST', admin: key, body: { url, name } }),
   refreshPlaylist: (key, id) => call('/api/playlists', { method: 'PATCH', admin: key, body: { id } }),
   deletePlaylist: (key, id) => call(`/api/playlists?id=${encodeURIComponent(id)}`, { method: 'DELETE', admin: key }),
+  privateList: (key) => call('/api/private', { admin: key }),
+  addPrivate: (key, url, name) => call('/api/private', { method: 'POST', admin: key, body: { url, name } }),
+  refreshPrivate: (key, id) => call('/api/private', { method: 'PATCH', admin: key, body: { id } }),
+  deletePrivate: (key, id) => call(`/api/private?id=${encodeURIComponent(id)}`, { method: 'DELETE', admin: key }),
   checkNow: (key, ids) => call('/api/check', { method: 'POST', admin: key, body: ids ? { ids } : {} })
 }
