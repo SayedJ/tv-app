@@ -66,7 +66,7 @@ Some streams are HTTP-only or block other websites, so browsers can't load them 
 
 ## Private playlists
 
-Admin → Playlists → *Private playlist* is for a personal subscription (M3U or Xtream Codes link). The channels are stored separately and only sent to a browser signed in as admin. They never appear in the public list, the hourly check never opens them, and they always play through the relay, one at a time. For Xtream links only live channels are imported (no movies or series). The login is hidden in the dashboard.
+Admin → Playlists → *Private playlist* is for a personal subscription (M3U or Xtream Codes link). The channels are stored separately and only sent to a browser signed in as admin. They never appear in the public list, the hourly check never opens them, and they always play through the relay, one at a time. You can add it as an M3U link or with the Xtream Codes server, username and password. For Xtream logins you also get **Movies** and **Series** (loaded from the panel as you browse) and a **TV guide** (now and next) in the player. Movie files go through the relay in 8 MB pieces, so they count toward the monthly relay data. The login is hidden in the dashboard and never shown in links.
 
 ## Note on playback
 

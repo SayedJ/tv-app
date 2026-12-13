@@ -29,6 +29,7 @@ export const useStore = create((set, get) => ({
   checkedAt: 0,
   vipCount: 0,
   relayOn: false,
+  privPlaylists: [],
   status: 'idle', // idle | loading | ready | error
   error: '',
 
@@ -69,7 +70,10 @@ export const useStore = create((set, get) => ({
         try {
           const priv = await api.privateList(key)
           list = [...list, ...priv.channels.map((c) => ({ ...c, priv: true, vip: false, st: [0, 0] }))]
-        } catch { /* wrong or old password: public channels only */ }
+          set({ privPlaylists: priv.playlists })
+        } catch { set({ privPlaylists: [] }) /* wrong or old password: public channels only */ }
+      } else {
+        set({ privPlaylists: [] })
       }
       list.sort((a, b) => (a.priv ? 1 : 0) - (b.priv ? 1 : 0) || a.num - b.num)
       set({

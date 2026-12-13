@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { NavLink, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Home, LayoutGrid, Heart, History, Search, Menu, Shield, Settings, Crown, Lock } from 'lucide-react'
+import { Home, LayoutGrid, Heart, History, Search, Menu, Shield, Settings, Crown, Lock, Film, Clapperboard } from 'lucide-react'
 import { useStore, countBy, flag, visibleFor } from '../store'
 import ProfileModal from './ProfileModal'
 
@@ -18,6 +18,7 @@ function Sidebar({ open, onClose, onWho }) {
   const showAll = useStore((s) => s.showAll)
   const vipUnlocked = useStore((s) => s.vipUnlocked)
   const privCount = useMemo(() => channels.filter((c) => c.priv).length, [channels])
+  const xtreamPl = useStore((s) => s.privPlaylists.find((p) => p.xtream))
   const profile = useStore((s) => s.profiles.find((p) => p.id === s.activeId) || s.profiles[0])
   const favCount = useStore((s) => (s.favorites[s.activeId] || []).length)
   const [params] = useSearchParams()
@@ -60,6 +61,12 @@ function Sidebar({ open, onClose, onWho }) {
             <NavLink to="/browse?view=private" className={() => `side-link ${isActive('view', 'private') ? 'active' : ''}`}>
               <Lock size={18} />Private playlist<span className="count">{privCount}</span>
             </NavLink>
+          )}
+          {xtreamPl && (
+            <>
+              <NavLink to={`/vod/movies?pl=${xtreamPl.id}`} className="side-link"><Film size={18} />Movies</NavLink>
+              <NavLink to={`/vod/series?pl=${xtreamPl.id}`} className="side-link"><Clapperboard size={18} />Series</NavLink>
+            </>
           )}
 
           {cats.length > 0 && <div className="side-head">Categories</div>}

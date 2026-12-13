@@ -5,7 +5,7 @@
 // DELETE /api/private?id=...      -> remove
 
 import { readPrivate, writePrivate } from '../lib/store.js'
-import { loadPrivatePlaylist, toPrivateChannels, privateId } from '../lib/private.js'
+import { loadPrivatePlaylist, toPrivateChannels, privateId, xtreamLink, xtreamFrom } from '../lib/private.js'
 import { relayLink } from '../lib/relay.js'
 import { send, fail, isAdmin, readBody, requireMethod } from '../lib/http.js'
 
@@ -23,7 +23,7 @@ export default async function handler(req, res) {
 
     if (req.method === 'GET') {
       return send(res, 200, {
-        playlists: data.playlists.map((p) => ({ ...p, url: mask(p.url) })),
+        playlists: data.playlists.map((p) => ({ ...p, url: mask(p.url), xtream: Boolean(xtreamFrom(p.url)) })),
         channels: data.channels.map((c) => ({ ...c, relay: c.urls.map(relayLink) }))
       }, { gzip: true, cache: 'private, no-store' })
     }
@@ -43,7 +43,12 @@ export default async function handler(req, res) {
       if (!playlist) return fail(res, 404, 'Playlist not found.')
     } else {
       let url
-      try { url = new URL(String(body.url || '').trim()) } catch { return fail(res, 400, 'Paste the full M3U link, starting with http:// or https://') }
+      try {
+        // Either a full M3U link, or Xtream server + username + password
+        const link = body.server ? xtreamLink(body.server, String(body.username || '').trim(), String(body.password || '').trim()) : String(body.url || '').trim()
+        if (body.server && (!body.username || !body.password)) return fail(res, 400, 'Enter the username and password too.')
+        url = new URL(link)
+      } catch { return fail(res, 400, body.server ? 'That server address does not look right. It should look like http://example.com' : 'Paste the full M3U link, starting with http:// or https://') }
       playlist = data.playlists.find((p) => p.url === url.href)
       if (!playlist) {
         playlist = { id: privateId(), url: url.href, name: String(body.name || '').trim() || url.hostname, addedAt: Date.now() }
@@ -59,7 +64,7 @@ export default async function handler(req, res) {
     await writePrivate(data)
 
     const groups = new Set(channels.map((c) => c.cats[0])).size
-    send(res, 200, { added: channels.length, groups, playlist: { ...playlist, url: mask(playlist.url) } })
+    send(res, 200, { added: channels.length, groups, playlist: { ...playlist, url: mask(playlist.url), xtream: Boolean(xtreamFrom(playlist.url)) } })
   } catch (err) {
     console.error(err.message)
     fail(res, 400, err.message || 'Could not load that playlist.')

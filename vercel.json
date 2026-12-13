@@ -12,6 +12,9 @@
     },
     "api/private.js": {
       "maxDuration": 60
+    },
+    "api/xtream.js": {
+      "maxDuration": 30
     }
   },
   "crons": [

@@ -244,9 +244,12 @@ function Channels({ data, adminKey, reload }) {
 function PrivatePlaylists({ adminKey }) {
   const [list, setList] = useState(null)
   const [url, setUrl] = useState('')
+  const [mode, setMode] = useState('login') // login | link
+  const [login, setLogin] = useState({ server: '', username: '', password: '' })
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState(null)
   const loadCatalog = useStore((s) => s.load)
+  const setL = (k) => (e) => setLogin((l) => ({ ...l, [k]: e.target.value }))
 
   const refreshList = useCallback(async () => {
     const d = await api.privateList(adminKey)
@@ -261,7 +264,7 @@ function PrivatePlaylists({ adminKey }) {
     finally { setBusy('') }
   }
 
-  const added = (r) => `Found ${r.added.toLocaleString()} live channels in ${r.groups} groups. Open “Private playlist” in the menu to see them.`
+  const added = (r) => `Found ${r.added.toLocaleString()} live channels in ${r.groups} groups. Open “Private playlist” in the menu to see them${r.playlist.xtream !== false ? ', plus Movies and Series' : ''}.`
 
   return (
     <div className="panel">
@@ -270,10 +273,32 @@ function PrivatePlaylists({ adminKey }) {
         For your own subscription. Only you see these channels, and only while signed in here.
         The hourly check never opens them, and they play one at a time through the relay.
       </p>
-      <form onSubmit={(e) => { e.preventDefault(); run('add', () => api.addPrivate(adminKey, url.trim()), (r) => { setUrl(''); return added(r) }) }} className="row">
-        <input type="url" placeholder="Paste your M3U link" value={url} onChange={(e) => setUrl(e.target.value)} required autoComplete="off" />
-        <button className="btn primary" disabled={!url || !!busy}>{busy === 'add' ? 'Loading…' : 'Add privately'}</button>
-      </form>
+      <div className="chip-row" style={{ marginBottom: 12 }} role="tablist">
+        <button type="button" role="tab" aria-selected={mode === 'login'} className={`chip ${mode === 'login' ? 'on' : ''}`} onClick={() => setMode('login')}>Xtream Codes login</button>
+        <button type="button" role="tab" aria-selected={mode === 'link'} className={`chip ${mode === 'link' ? 'on' : ''}`} onClick={() => setMode('link')}>M3U link</button>
+      </div>
+      {mode === 'login' ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            run('add', () => api.addPrivateLogin(adminKey, login.server.trim(), login.username.trim(), login.password.trim()),
+              (r) => { setLogin({ server: '', username: '', password: '' }); return added(r) })
+          }}
+          style={{ display: 'grid', gap: 10 }}
+        >
+          <input type="url" placeholder="Server URL, e.g. http://example.com" value={login.server} onChange={setL('server')} required autoComplete="off" aria-label="Server URL" />
+          <div className="row">
+            <input type="text" placeholder="Username" value={login.username} onChange={setL('username')} required autoComplete="off" aria-label="Username" />
+            <input type="password" placeholder="Password" value={login.password} onChange={setL('password')} required autoComplete="new-password" aria-label="Password" />
+          </div>
+          <div><button className="btn primary" disabled={!login.server || !login.username || !login.password || !!busy}>{busy === 'add' ? 'Loading…' : 'Add privately'}</button></div>
+        </form>
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); run('add', () => api.addPrivate(adminKey, url.trim()), (r) => { setUrl(''); return added(r) }) }} className="row">
+          <input type="url" placeholder="Paste your M3U link" value={url} onChange={(e) => setUrl(e.target.value)} required autoComplete="off" />
+          <button className="btn primary" disabled={!url || !!busy}>{busy === 'add' ? 'Loading…' : 'Add privately'}</button>
+        </form>
+      )}
       {msg && <div className={`notice ${msg.ok ? 'good' : 'bad'}`} style={{ marginTop: 14 }} role="status">{msg.text}</div>}
       {list && list.length > 0 && (
         <div className="list" style={{ marginTop: 14 }}>
@@ -283,7 +308,9 @@ function PrivatePlaylists({ adminKey }) {
                 <div style={{ fontWeight: 600 }}>{p.name}</div>
                 <div className="dim ellipsis" style={{ fontSize: 12 }}>{(p.count || 0).toLocaleString()} live channels · updated {timeAgo(p.updatedAt)} · {p.url}</div>
               </div>
-              <a className="btn sm line" href="/browse?view=private">Open</a>
+              <a className="btn sm line" href="/browse?view=private">Live TV</a>
+              {p.xtream && <a className="btn sm line" href={`/vod/movies?pl=${p.id}`}>Movies</a>}
+              {p.xtream && <a className="btn sm line" href={`/vod/series?pl=${p.id}`}>Series</a>}
               <button className="btn sm line" disabled={!!busy} onClick={() => run(p.id, () => api.refreshPrivate(adminKey, p.id), added)}>
                 <RefreshCw size={14} />{busy === p.id ? 'Refreshing…' : 'Refresh'}
               </button>

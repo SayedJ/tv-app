@@ -8,6 +8,9 @@ import Home from './screens/Home'
 import Browse from './screens/Browse'
 const Watch = lazy(() => import('./screens/Watch'))
 const Admin = lazy(() => import('./screens/Admin'))
+const VodList = lazy(() => import('./screens/Vod').then((m) => ({ default: m.VodList })))
+const VodDetail = lazy(() => import('./screens/Vod').then((m) => ({ default: m.VodDetail })))
+const VodPlay = lazy(() => import('./screens/Vod').then((m) => ({ default: m.VodPlay })))
 import Settings from './screens/Settings'
 
 function Toast() {
@@ -32,11 +35,11 @@ function App() {
     return () => clearInterval(t)
   }, [load])
 
-  if (location.pathname.startsWith('/watch/')) {
+  if (location.pathname.startsWith('/watch/') || location.pathname === '/vod/play') {
     return (
       <>
         <Suspense fallback={<div className="player"><div className="stage"><div className="spinner" /></div></div>}>
-          <Routes><Route path="/watch/:id" element={<Watch />} /></Routes>
+          <Routes><Route path="/watch/:id" element={<Watch />} /><Route path="/vod/play" element={<VodPlay />} /></Routes>
         </Suspense>
         <Toast />
       </>
@@ -51,6 +54,9 @@ function App() {
         <Route path="/browse" element={<Browse />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/vod/movies" element={<VodList kind="movies" />} />
+        <Route path="/vod/series" element={<VodList kind="series" />} />
+        <Route path="/vod/:kind/:id" element={<VodDetail />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
       </Suspense>

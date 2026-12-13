@@ -38,6 +38,8 @@ export const api = {
   deletePlaylist: (key, id) => call(`/api/playlists?id=${encodeURIComponent(id)}`, { method: 'DELETE', admin: key }),
   privateList: (key) => call('/api/private', { admin: key }),
   addPrivate: (key, url, name) => call('/api/private', { method: 'POST', admin: key, body: { url, name } }),
+  addPrivateLogin: (key, server, username, password) => call('/api/private', { method: 'POST', admin: key, body: { server, username, password } }),
+  xtream: (key, params) => call(`/api/xtream?${new URLSearchParams(params)}`, { admin: key }),
   refreshPrivate: (key, id) => call('/api/private', { method: 'PATCH', admin: key, body: { id } }),
   deletePrivate: (key, id) => call(`/api/private?id=${encodeURIComponent(id)}`, { method: 'DELETE', admin: key }),
   checkNow: (key, ids) => call('/api/check', { method: 'POST', admin: key, body: ids ? { ids } : {} })

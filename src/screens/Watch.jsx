@@ -6,6 +6,7 @@ import {
   ListVideo, Volume2, VolumeX, Copy, RotateCw, X
 } from 'lucide-react'
 import { useStore, visibleFor, pad, statusText } from '../store'
+import { api } from '../api'
 import { Logo, StatusDot } from '../components/ChannelTile'
 
 const START_TIMEOUT_MS = 15000
@@ -49,6 +50,27 @@ function buildAttempts(channel, relayOn, vipCode) {
   return [...direct, ...relayed]
 }
 
+// TV guide for private Xtream channels: now + coming up
+const hhmm = (s) => new Date(s * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+function useGuide(channel) {
+  const adminKey = useStore((s) => s.adminKey)
+  const [items, setItems] = useState([])
+  const [, tick] = useState(0)
+  useEffect(() => {
+    setItems([])
+    if (!channel?.priv || !channel.sid || !adminKey) return
+    let live = true
+    const load = () => api.xtream(adminKey, { do: 'epg', ch: channel.id }).then((d) => live && setItems(d.items)).catch(() => {})
+    load()
+    const t = setInterval(() => { tick((n) => n + 1); load() }, 5 * 60 * 1000)
+    return () => { live = false; clearInterval(t) }
+  }, [channel?.id, adminKey])
+  const now = Date.now() / 1000
+  const current = items.find((e) => e.start <= now && e.end > now)
+  const upcoming = items.filter((e) => e.start > now)
+  return { current, upcoming }
+}
+
 export default function Watch() {
   const { id } = useParams()
   const [params] = useSearchParams()
@@ -71,6 +93,7 @@ export default function Watch() {
 
   const channel = byId[id]
   const isFav = favIds.includes(id)
+  const guide = useGuide(channel)
 
   const videoRef = useRef(null)
   const hlsRef = useRef(null)
@@ -345,8 +368,15 @@ export default function Watch() {
                 <StatusDot code={channel.st[0]} />
                 {[channel.priv ? 'Private' : statusText(channel.st[0]), channel.cats[0], channel.countryName, channel.quality].filter(Boolean).join(' · ')}
                 {channel.vip && <span className="vip-tag">VIP</span>}
-                {phase === 'playing' && current?.relay && <span className="q-tag">Relay</span>}
+                {phase === 'playing' && current?.relay && !channel.priv && <span className="q-tag">Relay</span>}
               </div>
+              {guide.current && (
+                <div className="epg">
+                  <span className="epg-now">Now: {guide.current.title}</span> · {hhmm(guide.current.start)}–{hhmm(guide.current.end)}
+                  <div className="epg-bar"><i style={{ width: `${Math.min(100, ((Date.now() / 1000 - guide.current.start) / (guide.current.end - guide.current.start)) * 100)}%` }} /></div>
+                  {guide.upcoming[0] && <>Next: {guide.upcoming[0].title} · {hhmm(guide.upcoming[0].start)}</>}
+                </div>
+              )}
             </div>
             <button className="icon-btn" onClick={() => setListOpen((v) => !v)} aria-label={listOpen ? 'Hide channel list' : 'Show channel list'} aria-pressed={listOpen}>
               <ListVideo size={20} />
@@ -410,6 +440,14 @@ export default function Watch() {
             </button>
           ))}
         </div>
+        {(guide.current || guide.upcoming.length > 0) && (
+          <div className="zap-epg">
+            <h3>On {channel.name}</h3>
+            {[guide.current, ...guide.upcoming].filter(Boolean).slice(0, 5).map((e) => (
+              <div key={e.start}><time>{hhmm(e.start)}</time><span className={e === guide.current ? 'epg-now' : ''}>{e.title}</span></div>
+            ))}
+          </div>
+        )}
       </aside>
     </div>
   )

@@ -12,6 +12,7 @@ export const config = { maxDuration: 30 }
 
 const UA = 'VLC/3.0.20 LibVLC/3.0.20'
 const MAX_PLAYLIST = 2 * 1024 * 1024
+const FILE_CHUNK = 8 * 1024 * 1024
 
 const fail = (res, status, message) => {
   res.statusCode = status
@@ -57,7 +58,20 @@ export default async function handler(req, res) {
   let upstream
   try {
     const headers = { 'User-Agent': UA, Accept: '*/*' }
-    if (req.headers.range) headers.Range = req.headers.range
+    // Movie and episode files: serve at most 8 MB per request. The browser asks
+    // for the next piece as it plays, and seeking works. Keeps each request
+    // well inside the function time limit.
+    const isFile = /\/(movie|series)\/[^/]+\/[^/]+\/[^/]+\.\w+$/i.test(new URL(target).pathname)
+    const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '')
+    if (m) {
+      const start = Number(m[1])
+      const end = isFile ? Math.min(m[2] ? Number(m[2]) : Infinity, start + FILE_CHUNK - 1) : (m[2] ? Number(m[2]) : '')
+      headers.Range = `bytes=${start}-${end}`
+    } else if (req.headers.range) {
+      headers.Range = req.headers.range
+    } else if (isFile) {
+      headers.Range = `bytes=0-${FILE_CHUNK - 1}`
+    }
     upstream = await fetch(target, { redirect: 'follow', signal: ctrl.signal, headers })
   } catch {
     clearTimeout(timer)
@@ -102,10 +116,21 @@ export default async function handler(req, res) {
     // No Content-Length: fetch() may have unpacked a gzipped body, so the
     // upstream length can be wrong. Chunked transfer is always correct.
     res.statusCode = upstream.status
-    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/mp2t')
+    const ext = (target.match(/\.(\w+)(?:\?|$)/) || [])[1]?.toLowerCase()
+    const fallbackType = { mp4: 'video/mp4', m4v: 'video/mp4', mkv: 'video/x-matroska', webm: 'video/webm', avi: 'video/x-msvideo', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' }[ext] || 'video/mp2t'
+    const upType = upstream.headers.get('content-type') || ''
+    res.setHeader('Content-Type', !upType || /octet-stream/i.test(upType) ? fallbackType : upType)
     const range = upstream.headers.get('content-range')
-    if (range && upstream.status === 206) res.setHeader('Content-Range', range)
-    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300')
+    if (range && upstream.status === 206) {
+      res.setHeader('Content-Range', range)
+      res.setHeader('Accept-Ranges', 'bytes')
+      // Safe to send the length for ranges of plain (not gzipped) files; video players want it
+      const r = /bytes (\d+)-(\d+)\//.exec(range)
+      if (r && !upstream.headers.get('content-encoding')) res.setHeader('Content-Length', Number(r[2]) - Number(r[1]) + 1)
+      res.setHeader('Cache-Control', 'private, max-age=600')
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300')
+    }
 
     let closed = false
     res.on('close', () => { closed = true; reader.cancel().catch(() => {}) })
